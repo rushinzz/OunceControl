@@ -1,0 +1,18 @@
+# Build outputs & staged SD layout
+build/
+dist/
+*.nso
+*.nro
+*.so
+*.elf
+*.nacp
+*.o
+*.a
+*.zip
+
+# Local experimental / OS files
+subsdk/
+OunceControl-kaiHEN/
+.DS_Store
+._*
+*.log
