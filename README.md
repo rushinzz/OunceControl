@@ -17,7 +17,6 @@ Connect up to **4 controllers at once** (mix and match wired USB, 2.4 GHz dongle
 | **Xbox 360 & USB XInput** *(8BitDo 2.4 GHz, GameSir, Flydigi, etc.)* | Wired USB, 2.4 GHz Dongle (XInput mode), Xbox 360 Wireless Receiver (up to 4 pads) | Full analog sticks & triggers, player LEDs |
 | **Steam Controller (2026 & 2015)** | 2.4 GHz USB Receiver (up to 4 pads), Wired USB, Bluetooth | Dual trackpad modes (including trackball & Touch Gyro), gyro/motion controls, rear grips |
 | **Google Stadia & Generic Bluetooth Pads** *(8BitDo BLE, Backbone, GameSir, MFi)* | Wired USB-C (Stadia) & Bluetooth | Standard gamepad controls, battery readout |
-| **Poké Ball Plus** *(Optional)* | Bluetooth *(enable in System tab)* | Works as a controller in any game; stays Off by default so *Pokémon: Let's Go!* works normally |
 
 ---
 
@@ -64,12 +63,6 @@ Just plug your controller or 2.4 GHz receiver into the Switch 2 Dock or handheld
 2. In **`ounce-control.nro`**, select **`Pair Wirelessly`** and wait a few seconds.
 3. Once paired, turning the controller on normally will reconnect it automatically.
 
-### Poké Ball Plus (Optional)
-1. In **`ounce-control.nro`**, open the **`System`** tab and turn **`Poke Ball Plus`** **On**.
-2. Switch back to **`Pair`**, select **`Pair Wirelessly`**, and press the top red button or click the stick on the Poké Ball Plus.
-3. **Controls:** Stick = Left Stick, Stick Click = `A`, Top Button = `B`, Shake = `X`, Short press of both buttons = `+`, Hold both buttons = `HOME`.
-4. Turn **`Poke Ball Plus`** back **Off** in **`System`** anytime to restore normal *Pokémon: Let's Go!* behavior.
-
 ---
 
 ## Using the Companion App (`ounce-control.nro`)
@@ -86,7 +79,7 @@ Use **`L` / `R`** (or touch) to switch tabs, and **`ZL` / `ZR`** to switch betwe
   - **Touchpad / Trackpad Mode:** `Default` (Split Capture / Switch 2 `C` GameChat on PS5/PS4), `Touch Gyro`, `Camera Aim` / `Trackball`, `Touchscreen` (works even while docked), `4-Corner Keys` / `Hotkeys`, or `Capture Only`.
   - **Lightbar (PS5/PS4):** Pick a color or choose **`Battery`** to show live charge level (green / amber / red).
 - **Remap:** Remap all 16 standard buttons, Switch 2 **`C` (GameChat)**, and rear paddles/grips on DualSense Edge, Xbox Elite 1 & 2, and Steam Controllers.
-- **System:** Wireless idle auto-sleep (`Off / 10m / 20m / 30m`), Poké Ball Plus toggle, forget paired controllers, and reset defaults.
+- **System:** Wireless idle auto-sleep (`Off / 10m / 20m / 30m`), forget paired controllers, and reset defaults.
 
 **Couch Power-Off Shortcut:** Hold **`HOME + Minus`** (`PS + Create` or `Xbox + View`) for **3 seconds** on any wireless controller to power it off.
 
