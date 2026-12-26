@@ -22,7 +22,7 @@ Connect up to **4 controllers at once** (mix and match wired USB, 2.4 GHz dongle
 
 ## Installation
 
-1. Make sure your Switch 2 is running the **latest kaiHEN release** with `ounceshell.nro`.
+1. Make sure your Switch 2 is running the **latest kaiHEN release**.
 2. Extract **`OunceControl-kaiHEN.zip`** directly to the root of your SD card.
 
 Your SD card should have these files:
@@ -40,7 +40,7 @@ sdmc:/
 ```
 
 3. Boot into **`kaiHEN`** — the background plugin loads automatically.
-4. Launch **`ounce-control.nro`** from `ounceshell.nro` to pair wireless controllers or adjust settings.
+4. Launch **`ounce-control.nro`** from **`hbmenu`** (Homebrew Menu) to pair wireless controllers or adjust settings.
 
 ---
 
