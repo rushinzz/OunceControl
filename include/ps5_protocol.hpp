@@ -90,6 +90,8 @@ inline constexpr uint16_t kXboxSeriesUsbProductId = 0x0B12u;
 inline constexpr uint16_t kXboxSeriesBleProductId = 0x0B13u;
 inline constexpr uint16_t kXboxOneS5xBleProductId = 0x0B20u;     // Xbox One S (Model 1708 fw 5.x BLE, NOT Elite 2)
 inline constexpr uint16_t kXboxElite2BleProductId = 0x0B22u;
+inline constexpr uint16_t kXboxNanoUsbProductId = 0x0B4Eu;        // Xbox Nano wired: plain HID (class 0x03), NOT GIP
+inline constexpr uint16_t kXboxNanoBleProductId = 0x0B4Fu;        // Xbox Nano BLE
 
 inline constexpr uint16_t kValveVendorId = 0x28DEu;
 // Original 2015 Valve Steam Controller BLE PID
@@ -176,6 +178,8 @@ inline constexpr uint8_t kDualShock3EnableFeatureCmd[4] = {0x42u, 0x0Cu, 0x00u, 
 inline constexpr float kDualShock3AccelLsbPerG = 113.0f; // Linux hid-sony.c SIXAXIS_ACC_RES_PER_G
 
 inline constexpr size_t kXboxOneSClassicBtFw31InputReportSize = 16;   // 0x02E0 fw 3.1 (0x01 + 15B body)
+inline constexpr size_t kXboxNanoInputBodySize = 15;                  // Xbox Nano (BLE: 15B, USB: 0x01 + 15B body)
+inline constexpr uint8_t kXboxNanoInputReportId = 0x01u;
 inline constexpr size_t kXboxBleInputReportSize = 16;                 // Standard BLE (0x0B13/0x0B20)
 inline constexpr size_t kXboxClassicBtInputReportSize = 17;           // Standard Classic BT (0x02FD, 0x01 + 16B body)
 inline constexpr size_t kXboxElite2BleInputReportSize = 19;           // Elite 2 BLE fw 5.13+ (0x0B22, 19B body, no ID)
@@ -464,8 +468,13 @@ inline constexpr bool isXboxElitePid(uint16_t pid) noexcept {
     return isXboxElite1Pid(pid) || isXboxElite2Pid(pid);
 }
 
+inline constexpr bool isXboxNanoPid(uint16_t pid) noexcept {
+    return pid == kXboxNanoUsbProductId || pid == kXboxNanoBleProductId;
+}
+
 inline constexpr bool isXboxBtPid(uint16_t pid) noexcept {
     return pid == kXboxSeriesBleProductId ||
+           pid == kXboxNanoBleProductId ||
            pid == kXboxElite2ClassicProductId ||
            pid == kXboxOneS5xBleProductId ||
            pid == kXboxElite2BleProductId ||
@@ -479,7 +488,8 @@ inline constexpr bool isXboxUsbPid(uint16_t pid) noexcept {
            pid == kXboxOneElite1UsbProductId ||
            pid == kXboxOneSUsbProductId ||
            pid == kXboxElite2UsbProductId ||
-           pid == kXboxSeriesUsbProductId;
+           pid == kXboxSeriesUsbProductId ||
+           pid == kXboxNanoUsbProductId;
 }
 
 inline constexpr bool isSteamControllerDonglePid(uint16_t pid) noexcept {
@@ -1115,6 +1125,13 @@ inline constexpr bool isXboxUsbGipInterface(const UsbHsInterfaceInfo& info) noex
     return info.bInterfaceClass == kUsbClassVendorSpecific &&
            info.bInterfaceSubClass == kXboxGipInterfaceSubClass &&
            info.bInterfaceProtocol == kXboxGipInterfaceProtocol;
+}
+
+// Xbox Nano enumerates over USB as a single HID interface (03/00/00) with no GIP interface.
+inline constexpr bool isXboxNanoUsbHidInterface(const UsbHsInterfaceInfo& info) noexcept {
+    return info.idVendor == kMicrosoftVendorId &&
+           info.idProduct == kXboxNanoUsbProductId &&
+           info.bInterfaceClass == kUsbClassHid;
 }
 
 inline constexpr bool isXboxUsbXInputInterface(const UsbHsInterfaceInfo& info) noexcept {
@@ -2762,6 +2779,41 @@ inline bool parseBleReportReference(const uint8_t* data,
     out_report_id = data[0];
     out_report_type = data[1];
     return true;
+}
+
+// Xbox Nano pairing beacon: Microsoft (0x0006) Swift Pair manufacturer data + "Xbox Controller".
+// The Nano puts HID UUID 0x1812 only in its scan response, so a 0x1812 scan filter alone misses it.
+inline constexpr uint8_t kXboxPairMfgData[20] = {
+    0x06u, 0x00u, 0x03u, 0x00u, 0x80u,
+    'X', 'b', 'o', 'x', ' ', 'C', 'o', 'n', 't', 'r', 'o', 'l', 'l', 'e', 'r',
+};
+inline constexpr uint8_t kXboxPairMfgMask[20] = {
+    0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
+    0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu,
+};
+
+inline constexpr bool bleAdvIsXboxPairingBeacon(const uint8_t* adv_data, size_t adv_len) noexcept {
+    if (!adv_data) {
+        return false;
+    }
+    size_t pos = 0;
+    while (pos < adv_len) {
+        const uint8_t field_len = adv_data[pos];
+        if (field_len == 0u || pos + 1u + field_len > adv_len) {
+            break;
+        }
+        if (adv_data[pos + 1u] == 0xFFu && field_len >= 1u + sizeof(kXboxPairMfgData)) {
+            bool match = true;
+            for (size_t i = 0; i < sizeof(kXboxPairMfgData); ++i) {
+                match = match && (adv_data[pos + 2u + i] == kXboxPairMfgData[i]);
+            }
+            if (match) {
+                return true;
+            }
+        }
+        pos += 1u + field_len;
+    }
+    return false;
 }
 
 inline bool bleAdvHasGamepadAppearance(const uint8_t* adv_data, size_t adv_len) noexcept {
@@ -4987,7 +5039,14 @@ inline bool parseXboxBleInputReport(const uint8_t* data,
         return false;
     }
     const bool classic_prefix = has_report_id;
-    if (classic_prefix) {
+    const bool is_nano = isXboxNanoPid(product_id);
+    if (is_nano) {
+        // Exact size only: the Nano also sends keyboard, mouse and vendor reports.
+        if (len != kXboxNanoInputBodySize + (classic_prefix ? 1u : 0u) ||
+            (classic_prefix && data[0] != kXboxNanoInputReportId)) {
+            return false;
+        }
+    } else if (classic_prefix) {
         if (len < kXboxOneSClassicBtFw31InputReportSize || data[0] != kXboxClassicBtInputReportId) {
             return false;
         }
@@ -5040,7 +5099,8 @@ inline bool parseXboxBleInputReport(const uint8_t* data,
     //   - 0x02E0 fw 3.1 (16B total / 15B body): packed bits in body[13..14], no body[15].
     //   - 0x02FD / 0x0B05 fw 4.x (17B/39B/55B Classic BT): no Share button; body[15]&0x01 is View/Back (-).
     //   - 0x0B13 / 0x0B20 / 0x0B22 fw 5.x (16B/19B BLE): body[15]&0x01 is Share (Capture).
-    if (body_len == 15u) {
+    //   - 0x0B4E / 0x0B4F Nano (15B body): 5.x button bits, but no body[15] / Share.
+    if (body_len == 15u && !is_nano) {
         const uint8_t b0 = body[13];
         const uint8_t b1 = body[14];
         if (b0 & 0x01u) mask |= Ps5ButtonMask::kCross;    // Xbox A (South)
@@ -5057,7 +5117,7 @@ inline bool parseXboxBleInputReport(const uint8_t* data,
     } else {
         const uint8_t b0 = body[13];
         const uint8_t b1 = body[14];
-        const uint8_t b2 = body[15];
+        const uint8_t b2 = (body_len > 15u) ? body[15] : uint8_t(0u);
 
         if (b0 & 0x01u) mask |= Ps5ButtonMask::kCross;    // Xbox A (South)
         if (b0 & 0x02u) mask |= Ps5ButtonMask::kCircle;   // Xbox B (East)
@@ -5120,6 +5180,17 @@ inline bool parseXboxClassicBtReport01(const uint8_t* data,
                                        bool is_xbox_elite2 = false,
                                        uint16_t product_id = 0u) noexcept {
     return parseXboxBleInputReport(data, len, out, true, is_xbox_elite2, product_id);
+}
+
+// Xbox Nano wired USB HID Input Report: 0x01 + the same 15-byte body as BLE.
+inline bool parseXboxNanoUsbReport01(const uint8_t* data,
+                                     size_t len,
+                                     DualSenseInputState& out) noexcept {
+    if (!parseXboxBleInputReport(data, len, out, true, false, kXboxNanoUsbProductId)) {
+        return false;
+    }
+    out.is_bluetooth = false;
+    return true;
 }
 
 // Xbox One S / Series / Elite 2 Classic BT (0x02E0 / 0x02FD / 0x0B20) sends the Guide button

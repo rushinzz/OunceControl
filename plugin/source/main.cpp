@@ -38,7 +38,7 @@ using namespace ps5::ipc;
 
 constexpr size_t kMaxUsbSlots = 6; // 4 Steam 2.4 GHz dongle slots + 2 wired Sony/Xbox/XInput/Stadia/DS3 slots
 constexpr uint32_t kUsbMaxUrbs = 4;
-constexpr size_t kNumUsbFilters = 12;
+constexpr size_t kNumUsbFilters = 13;
 constexpr size_t kMaxSkippedUsbIfs = 16;
 constexpr size_t kMaxBleInputChars = 8; // Multi-report HOGP 0x1812 Notify 0x2A4D chars (Xbox & Ibex 0x1303)
 constexpr const char* kConfigTmpPath = "/kaihen/controllers/config.bin.tmp";
@@ -59,6 +59,7 @@ enum UsbFilterIndex : size_t {
     kUsbFilterXbox360Wireless = 9,
     kUsbFilterStadiaUsb = 10,
     kUsbFilterDualShock3Usb = 11,
+    kUsbFilterXboxNanoUsb = 12,
 };
 
 enum class PlayerTransport : uint8_t {
@@ -881,6 +882,9 @@ ControllerType classifyBleController(const BleScanResult& res,
         if (containsCaseInsensitive(adv_name, "Xbox")) {
             return ControllerType::XboxBle;
         }
+    }
+    if (bleAdvIsXboxPairingBeacon(res.adv_data, adv_len)) {
+        return ControllerType::XboxBle;
     }
     if (bleAdvHasServiceUuid16(res.adv_data, adv_len, kBleUuidHidService) ||
         bleAdvHasGamepadAppearance(res.adv_data, adv_len)) {
@@ -2499,6 +2503,15 @@ void dispatchBleGattNotificationLocked(BridgeContext& ctx,
                 }
             } else {
                 ok = parseXboxBleInputReport(ev.data, data_len, parsed, false, p.is_xbox_elite2, p.product_id);
+                if (ok && p.has_ble_battery_level) {
+                    parsed.battery_level = p.ble_battery_level;
+                }
+            }
+        } else if (isXboxNanoPid(p.product_id)) {
+            // Nano also notifies keyboard/mouse/vendor reports: accept only the gamepad report,
+            // and never let a long vendor report promote it to Elite Series 2.
+            if (char_report_id == 0u || char_report_id == kXboxNanoInputReportId) {
+                ok = parseXboxBleInputReport(ev.data, data_len, parsed, false, false, p.product_id);
                 if (ok && p.has_ble_battery_level) {
                     parsed.battery_level = p.ble_battery_level;
                 }
@@ -5085,7 +5098,8 @@ ControllerType classifyUsbInterface(const ps5::UsbHsInterfaceInfo& info) noexcep
         info.bInterfaceClass == kUsbClassHid) {
         return ControllerType::StadiaBle;
     }
-    if (isXboxUsbGipInterface(info) ||
+    if (isXboxNanoUsbHidInterface(info) ||
+        isXboxUsbGipInterface(info) ||
         isXboxUsbXInputInterface(info) ||
         isXboxUsbXInputWirelessInterface(info)) {
         return ControllerType::XboxUsb;
@@ -5769,6 +5783,7 @@ void acquireUsbFromFilterLocked(BridgeContext& ctx,
         }
         const bool is_xinput_wireless = isXboxUsbXInputWirelessInterface(g_usb_acquire_info);
         const bool is_xinput = isXboxUsbXInputInterface(g_usb_acquire_info) || is_xinput_wireless;
+        const bool is_nano = isXboxNanoUsbHidInterface(g_usb_acquire_info); // Input-only HID, no GIP
 
         uint8_t in_ep_addr = 0;
         uint16_t in_ep_max_pkt = 64;
@@ -5782,8 +5797,8 @@ void acquireUsbFromFilterLocked(BridgeContext& ctx,
         uint8_t out_ep_addr = 0;
         uint16_t out_ep_max_pkt = 64;
         const bool has_out_ep =
-            findUsbInterruptOutEndpoint(g_usb_acquire_info, &out_ep_addr, &out_ep_max_pkt);
-        if (ctrl_type == ControllerType::XboxUsb && !is_xinput && !has_out_ep) {
+            !is_nano && findUsbInterruptOutEndpoint(g_usb_acquire_info, &out_ep_addr, &out_ep_max_pkt);
+        if (ctrl_type == ControllerType::XboxUsb && !is_xinput && !is_nano && !has_out_ep) {
             if (skipCurrentInterface()) {
                 continue; // Xbox GIP requires Interrupt OUT for Power-On, ACK, and Rumble
             }
@@ -5937,7 +5952,7 @@ void acquireUsbFromFilterLocked(BridgeContext& ctx,
                 slot.steam_dongle_probe_pending = true;
             }
         } else if (ctrl_type == ControllerType::XboxUsb) {
-            if (!slot.is_xinput) {
+            if (!slot.is_xinput && !is_nano) {
                 initXboxGipUsbSlotLocked(slot, free_idx);
             }
             // XInput / 360 Wireless quadrant LEDs are sent once claimed into a PlayerSlot (0..3)
@@ -5989,7 +6004,7 @@ bool ensureUsbFiltersLocked(BridgeContext& ctx) noexcept {
         opened_new = true;
     }
 
-    // 12 coexisting filters on ONE domain-converted usb:hs root (12 / 768 domain slots)
+    // 13 coexisting filters on ONE domain-converted usb:hs root (13 / 768 domain slots)
     const UsbHsCreateFilterIn defs[kNumUsbFilters] = {
         makeUsbHsHidFilter(kSonyVendorId, kDualSenseProductId, false),
         makeUsbHsHidFilter(kSonyVendorId, kDualSenseEdgeProductId, false),
@@ -6003,6 +6018,7 @@ bool ensureUsbFiltersLocked(BridgeContext& ctx) noexcept {
         makeUsbHsVendorFilter(kUsbClassVendorSpecific, kXboxXInputInterfaceSubClass, kXbox360WirelessInterfaceProtocol),
         makeUsbHsHidFilter(kGoogleVendorId, kStadiaProductId, false),
         makeUsbHsHidFilter(kSonyVendorId, kDualShock3ProductId, false),
+        makeUsbHsHidFilter(kMicrosoftVendorId, kXboxNanoUsbProductId, false),
     };
 
     for (size_t i = 0; i < kNumUsbFilters; ++i) {
@@ -6376,7 +6392,7 @@ Result sendControllerOutputForPlayerLocked(BridgeContext& ctx, size_t slot_idx) 
                         markRetryIfBusy(rc);
                     }
                 }
-            } else {
+            } else if (!isXboxNanoPid(slot.product_id)) { // Nano has no rumble motors
                 XboxRumbleParams xp{};
                 xp.enable_mask = 0x0Fu;
                 xp.left_main = eff_xbox_left;
@@ -6647,7 +6663,7 @@ Result sendControllerOutputForPlayerLocked(BridgeContext& ctx, size_t slot_idx) 
             return 0;
         }
 
-        if (!p.has_ble_output_char) {
+        if (!p.has_ble_output_char || isXboxNanoPid(p.product_id)) { // Nano has no rumble motors
             p.output_dirty = false;
             p.ble_stop_retry_backoff = false;
             p.last_output_send_tick = now;
@@ -8069,9 +8085,11 @@ Result performWirelessBtPairing(BridgeContext& ctx,
     const BleUuid sc_legacy_mask = makeBleUuid128MaskAll();
     bool ble_hogp_scan_active = false;
     bool ble_sc_legacy_scan_active = false;
+    bool ble_xbox_scan_active = false;
     bool ble_palma_scan_active = false;
     Result ble_filter_rc = 0;
     Result ble_sc_filter_rc = 0;
+    Result ble_xbox_filter_rc = 0;
     Result ble_palma_filter_rc = 0;
     if (ble_ready && !isPscSleeping()) {
         mutexLock(&ctx.lock);
@@ -8079,6 +8097,11 @@ Result performWirelessBtPairing(BridgeContext& ctx,
         ble_hogp_scan_active = R_SUCCEEDED(ble_filter_rc);
         ble_sc_filter_rc = btCoreAddBleServiceUuidFilter(ctx.bt_core.get(), sc_legacy_uuid, sc_legacy_mask);
         ble_sc_legacy_scan_active = R_SUCCEEDED(ble_sc_filter_rc);
+        // Xbox Nano: its primary advert has no 0x1812, only this manufacturer data
+        ble_xbox_filter_rc = btCoreAddBleMfgDataFilter(ctx.bt_core.get(),
+                                                       kXboxPairMfgData, sizeof(kXboxPairMfgData),
+                                                       kXboxPairMfgMask, sizeof(kXboxPairMfgMask));
+        ble_xbox_scan_active = R_SUCCEEDED(ble_xbox_filter_rc);
         if (pokeball_enabled) {
             ble_palma_filter_rc = btCoreAddBleMfgDataFilter(ctx.bt_core.get(),
                                                             kPalmaMfgDataValue, sizeof(kPalmaMfgDataValue),
@@ -8087,10 +8110,11 @@ Result performWirelessBtPairing(BridgeContext& ctx,
         }
         mutexUnlock(&ctx.lock);
     }
-    const bool ble_scan_active = ble_hogp_scan_active || ble_sc_legacy_scan_active || ble_palma_scan_active;
-    logDebug("pairBT: btp_open=0x%08x rawInq=0x%08x(st=0x%02x) ble_ready=%d hogp=0x%08x sc15=0x%08x palma(%d)=0x%08x",
+    const bool ble_scan_active = ble_hogp_scan_active || ble_sc_legacy_scan_active ||
+                                 ble_xbox_scan_active || ble_palma_scan_active;
+    logDebug("pairBT: btp_open=0x%08x rawInq=0x%08x(st=0x%02x) ble_ready=%d hogp=0x%08x sc15=0x%08x xbox=0x%08x palma(%d)=0x%08x",
              btp_open_rc, btp_inq_rc, static_cast<unsigned>(inq_cs_status),
-             ble_ready ? 1 : 0, ble_filter_rc, ble_sc_filter_rc,
+             ble_ready ? 1 : 0, ble_filter_rc, ble_sc_filter_rc, ble_xbox_filter_rc,
              pokeball_enabled ? 1 : 0, ble_palma_filter_rc);
 
     if (!classic_scan_active && !ble_scan_active) {
@@ -8119,11 +8143,17 @@ Result performWirelessBtPairing(BridgeContext& ctx,
         return connected;
     };
 
-    auto pollBleFilter = [&](const BleUuid& uuid, const BleUuid& mask, ControllerType fallback_type) {
+    auto pollBleFilter = [&](const BleUuid& uuid, const BleUuid& mask, ControllerType fallback_type,
+                             bool xbox_mfg = false) {
         uint32_t ble_count = 0;
         mutexLock(&ctx.lock);
-        const Result pop_rc = btCorePopBleScanResults(ctx.bt_core.get(), uuid, mask,
-                                                      scratch.ble_entries, 4, &ble_count);
+        const Result pop_rc =
+            xbox_mfg ? btCorePopBleMfgDataScanResults(ctx.bt_core.get(),
+                                                      kXboxPairMfgData, sizeof(kXboxPairMfgData),
+                                                      kXboxPairMfgMask, sizeof(kXboxPairMfgMask),
+                                                      scratch.ble_entries, 4, &ble_count)
+                     : btCorePopBleScanResults(ctx.bt_core.get(), uuid, mask,
+                                               scratch.ble_entries, 4, &ble_count);
         mutexUnlock(&ctx.lock);
         if (R_SUCCEEDED(pop_rc)) {
             const uint32_t clamped = std::min<uint32_t>(ble_count, 4u);
@@ -8322,6 +8352,9 @@ Result performWirelessBtPairing(BridgeContext& ctx,
         if (!has_classic && !has_ble && !isPscSleeping() && ble_sc_legacy_scan_active) {
             pollBleFilter(sc_legacy_uuid, sc_legacy_mask, ControllerType::SteamControllerLegacyBle);
         }
+        if (!has_classic && !has_ble && !isPscSleeping() && ble_xbox_scan_active) {
+            pollBleFilter(hogp_uuid, hogp_mask, ControllerType::None, /*xbox_mfg=*/true);
+        }
         if (!has_classic && !has_ble && !isPscSleeping() && ble_palma_scan_active) {
             pollPalmaMfgFilter();
         }
@@ -8348,6 +8381,11 @@ Result performWirelessBtPairing(BridgeContext& ctx,
             }
             if (ble_sc_legacy_scan_active) {
                 btCoreRemoveBleServiceUuidFilter(ctx.bt_core.get(), sc_legacy_uuid, sc_legacy_mask);
+            }
+            if (ble_xbox_scan_active) {
+                btCoreRemoveBleMfgDataFilter(ctx.bt_core.get(),
+                                             kXboxPairMfgData, sizeof(kXboxPairMfgData),
+                                             kXboxPairMfgMask, sizeof(kXboxPairMfgMask));
             }
             if (ble_palma_scan_active) {
                 btCoreRemoveBleMfgDataFilter(ctx.bt_core.get(),
@@ -12078,7 +12116,12 @@ void pollUsbSlotsLocked(BridgeContext& ctx) noexcept {
                     claimAndInject(parsed);
                 }
             } else if (slot.controller_type == ControllerType::XboxUsb) {
-                if (slot.is_xinput_wireless) {
+                if (isXboxNanoPid(slot.product_id)) {
+                    DualSenseInputState parsed{};
+                    if (parseXboxNanoUsbReport01(pkt, pkt_len, parsed)) {
+                        claimAndInject(parsed);
+                    }
+                } else if (slot.is_xinput_wireless) {
                     DualSenseInputState parsed{};
                     const Xbox360WirelessPacketKind kind =
                         parseXbox360WirelessPacket(pkt, pkt_len, parsed);

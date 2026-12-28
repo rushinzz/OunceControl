@@ -14,6 +14,7 @@ Connect up to **4 controllers at once** (mix and match wired USB, 2.4 GHz dongle
 | **PS4 DualShock 4 (v1 & v2)** | Wired USB & Bluetooth *(1-sec USB-C pair first)* | Gyro/motion controls, touchpad modes, lightbar colors, wired 3.5 mm headset audio |
 | **PS3 DualShock 3** | Wired USB | Motion controls, analog triggers, player LEDs |
 | **Xbox Series X\|S, Elite 1 & 2, Xbox One S/X** | Wired USB & Bluetooth (BLE) | Battery readout, Share button, Elite rear paddles (`P1–P4`) |
+| **Xbox Nano Controller** | Wired USB & Bluetooth (BLE) | Standard gamepad controls, battery readout (Bluetooth), no rumble |
 | **Xbox 360 & USB XInput** *(8BitDo 2.4 GHz, GameSir, Flydigi, etc.)* | Wired USB, 2.4 GHz Dongle (XInput mode), Xbox 360 Wireless Receiver (up to 4 pads) | Full analog sticks & triggers, player LEDs |
 | **Steam Controller (2026 & 2015)** | 2.4 GHz USB Receiver (up to 4 pads), Wired USB, Bluetooth | Dual trackpad modes (including trackball & Touch Gyro), gyro/motion controls, rear grips |
 | **Google Stadia & Generic Bluetooth Pads** *(8BitDo BLE, Backbone, GameSir, MFi)* | Wired USB-C (Stadia) & Bluetooth | Standard gamepad controls, battery readout |

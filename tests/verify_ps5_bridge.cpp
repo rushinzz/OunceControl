@@ -1417,6 +1417,64 @@ void testXboxAndBleProtocol() noexcept {
     CHECK(ps5::parseXboxBleInputReport(xbox_bt, sizeof(xbox_bt), xbt_explicit, true));
     CHECK(xbt_explicit.lx16 == 1u && xbt_explicit.ps_buttons == xst.ps_buttons);
 
+    // Xbox Nano (USB 0x0B4E / BLE 0x0B4F): 15-byte body, 5.x button bits, no Share/rumble.
+    // Layout cross-checked against SDL's HIDAPI_DriverXboxOneBluetooth_HandleNanoButtons.
+    {
+        namespace P = ps5::Ps5ButtonMask;
+        uint8_t usb[16]{};
+        usb[0] = 0x01u;
+        uint8_t* b = usb + 1;
+        writeLeU16(b + 0, 65535u);
+        writeLeU16(b + 2, 0u);
+        writeLeU16(b + 4, 0x8000u);
+        writeLeU16(b + 6, 0x1234u);
+        writeLeU16(b + 8, 1023u);
+        writeLeU16(b + 10, 0u);
+        b[12] = 3u;
+        ps5::DualSenseInputState st{};
+        const struct { uint8_t b13, b14; uint32_t mask; } cases[] = {
+            {0x01u, 0u, P::kCross},  {0x02u, 0u, P::kCircle}, {0x08u, 0u, P::kSquare},
+            {0x10u, 0u, P::kTriangle}, {0x40u, 0u, P::kL1},   {0x80u, 0u, P::kR1},
+            {0u, 0x04u, P::kCreate}, {0u, 0x08u, P::kOptions}, {0u, 0x10u, P::kPs},
+            {0u, 0x20u, P::kL3},     {0u, 0x40u, P::kR3},
+        };
+        for (const auto& c : cases) {
+            b[13] = c.b13;
+            b[14] = c.b14;
+            const uint32_t want = c.mask | P::kDpadRight | P::kL2;
+            CHECK(ps5::parseXboxBleInputReport(b, 15u, st, false, false, ps5::kXboxNanoBleProductId));
+            CHECK(st.ps_buttons == want && st.is_bluetooth);
+            CHECK(st.lx16 == 65535u && st.ly16 == 0u && st.rx16 == 0x8000u && st.ry16 == 0x1234u);
+            CHECK(st.l2_analog == 255u && st.r2_analog == 0u);
+            CHECK(ps5::parseXboxNanoUsbReport01(usb, sizeof(usb), st));
+            CHECK(st.ps_buttons == want && !st.is_bluetooth);
+        }
+        // Keyboard / mouse / vendor reports and short packets must be ignored.
+        CHECK(!ps5::parseXboxNanoUsbReport01(usb, 15u, st));
+        usb[0] = 0x02u;
+        CHECK(!ps5::parseXboxNanoUsbReport01(usb, sizeof(usb), st));
+        uint8_t vendor[20]{};
+        CHECK(!ps5::parseXboxBleInputReport(vendor, sizeof(vendor), st, false, false, ps5::kXboxNanoBleProductId));
+        // Other Xbox pads keep rejecting 15-byte BLE payloads.
+        CHECK(!ps5::parseXboxBleInputReport(b, 15u, st, false, false, ps5::kXboxSeriesBleProductId));
+
+        CHECK(ps5::isXboxUsbPid(0x0B4Eu) && ps5::isXboxBtPid(0x0B4Fu) && !ps5::isXboxNanoPid(0x0B13u));
+        ps5::UsbHsInterfaceInfo nano{};
+        nano.idVendor = ps5::kMicrosoftVendorId;
+        nano.idProduct = ps5::kXboxNanoUsbProductId;
+        nano.bInterfaceClass = ps5::kUsbClassHid;
+        CHECK(ps5::isXboxNanoUsbHidInterface(nano) && !ps5::isXboxUsbGipInterface(nano));
+        nano.bInterfaceClass = 0xFFu;
+        CHECK(!ps5::isXboxNanoUsbHidInterface(nano));
+
+        // Pairing beacon captured from real hardware: no 0x1812 in the primary advert.
+        const uint8_t adv[29] = {0x02, 0x01, 0x06, 0x03, 0x19, 0xC4, 0x03, 0x15, 0xFF, 0x06, 0x00, 0x03, 0x00, 0x80,
+                                 'X', 'b', 'o', 'x', ' ', 'C', 'o', 'n', 't', 'r', 'o', 'l', 'l', 'e', 'r'};
+        CHECK(ps5::bleAdvIsXboxPairingBeacon(adv, sizeof(adv)));
+        CHECK(!ps5::bleAdvHasServiceUuid16(adv, sizeof(adv), 0x1812u));
+        CHECK(!ps5::bleAdvIsXboxPairingBeacon(adv, sizeof(adv) - 1u));
+    }
+
     // NEW-6: Xbox Classic BT Guide button Report 0x02 (2B)
     {
         const uint8_t guide_on[2] = {0x02u, 0x01u};
